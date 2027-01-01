@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Broadside Armada: Ultimate Edition</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;background:#071522;color:#fff;
+  font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;overflow:hidden;
+}
+canvas{display:block;width:100vw;height:100vh;cursor:crosshair}
+#hud{
+  position:absolute;top:12px;left:12px;
+  background:rgba(6,21,34,.85);border:1px solid #42627a;
+  border-radius:10px;padding:12px;min-width:225px;
+  font-size:13px;line-height:1.65;backdrop-filter:blur(4px);
+}
+.bar-wrap{height:6px;background:#0f2638;border-radius:4px;overflow:hidden;margin:3px 0 6px}
+.bar-fill{height:100%;transition:width .12s ease-out}
+#right{
+  position:absolute;right:12px;top:12px;
+  background:rgba(6,21,34,.85);border:1px solid #42627a;
+  padding:12px;border-radius:10px;text-align:center;backdrop-filter:blur(4px);
+}
+button{
+  background:#17658a;color:#fff;border:1px solid #6bb5d1;
+  padding:8px 12px;border-radius:6px;cursor:pointer;
+  margin:3px;font-weight:700;font-size:12px;
+}
+button:hover{background:#238db6}
+button:disabled{opacity:.45;cursor:not-allowed}
+#message{
+  position:absolute;top:38%;width:100%;text-align:center;
+  font-size:30px;font-weight:800;text-shadow:0 3px 10px rgba(0,0,0,.85);
+  pointer-events:none;letter-spacing:1px;
+}
+#menu{
+  position:absolute;inset:0;background:rgba(3,17,29,.88);
+  display:flex;align-items:center;justify-content:center;
+  text-align:center;z-index:5;
+}
+.panel{
+  background:linear-gradient(145deg,#102b40,#061522);
+  border:2px solid #5283a0;border-radius:15px;
+  padding:28px;max-width:520px;width:92%;
+}
+.panel h1{color:#80d7f8;font-size:32px;margin:0 0 6px}
+.panel h2{margin:0 0 12px;font-size:16px;color:#b8d0df;letter-spacing:2px}
+.small{font-size:12px;color:#b8d0df;line-height:1.6}
+#shop{
+  display:none;position:absolute;bottom:52px;left:50%;
+  transform:translateX(-50%);background:rgba(7,27,43,.95);
+  padding:12px 14px;border:1px solid #6bb5d1;border-radius:10px;
+  text-align:center;z-index:3;max-width:95vw;
+}
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <b>⚓ BROADSIDE ARMADA</b><br>
+  Ship: <span id="shipName">Destroyer</span><br>
+  Hull: <span id="health">100</span> / <span id="maxHealth">100</span>
+  <div class="bar-wrap"><div id="hpBar" class="bar-fill" style="background:#48e38b;width:100%"></div></div>
+  Armor: <span id="armor">0</span> | Level: <span id="level">1</span><br>
+  Score: <span id="score">0</span> | Credits: <span id="credits">0</span><br>
+  Enemies: <span id="fleet">0</span> (Air: <span id="airCount">0</span>, Sub: <span id="subCount">0</span>)<br>
+  Weather: <span id="weather">Clear</span> | Time: <span id="time">Day</span>
+</div>
+
+<div id="right">
+  <b>COMMAND</b><br>
+  <button onclick="toggleShop()">⚙ Shipyard (U)</button><br>
+  <button onclick="changeShip()">🚢 Change Ship</button><br>
+  <button onclick="togglePause()">Ⅱ Pause (P)</button>
+</div>
+
+<div id="message"></div>
+
+<div id="shop">
+  <b>SHIPYARD & UPGRADES</b><br>
+  <button id="up-damage" onclick="upgrade('damage')">Cannons (100)</button>
+  <button id="up-health" onclick="upgrade('health')">Hull (100)</button>
+  <button id="up-speed" onclick="upgrade('speed')">Engines (100)</button>
+  <button id="up-armor" onclick="upgrade('armor')">Armor (150)</button>
+  <button id="up-repair" onclick="upgrade('repair')">Repair +60 (75)</button>
+  <button onclick="toggleShop()">Close</button>
+</div>
+
+<div id="menu">
+  <div class="panel">
+    <h1>⚓ BROADSIDE ARMADA</h1>
+    <h2>ULTIMATE EDITION</h2>
+    <p>Command your fleet. Conquer the oceans.</p>
+    <p class="small">
+      Boss battles • Destructible aircraft & submarines • Dynamic weather<br>
+      Multiple ships • Persistent upgrades • Radar & wake physics
+    </p>
+    <button onclick="startGame()">LAUNCH CAMPAIGN</button>
+    <hr style="border-color:rgba(255,255,255,.15);margin:16px 0">
+    <p class="small">
+      <b>WASD / Arrows</b>: Navigate &nbsp;|&nbsp; <b>Mouse / Space / F</b>: Fire<br>
+      <b>Shift</b>: Boost &nbsp;|&nbsp; <b>E</b>: Naval Barrage &nbsp;|&nbsp; <b>U</b>: Shipyard &nbsp;|&nbsp; <b>P</b>: Pause
+    </p>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let W = innerWidth, H = innerHeight;
+function resize(){
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  W = innerWidth;
+  H = innerHeight;
+}
+addEventListener("resize", resize);
+resize();
+
+const keys = {};
+const mouse = { x: W / 2, y: H / 2, down: false };
+
+canvas.addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+canvas.addEventListener("mousedown", e => { if (e.button === 0) mouse.down = true; });
+addEventListener("mouseup", e => { if (e.button === 0) mouse.down = false; });
+
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (e.key === " ") e.preventDefault();
+  if (k === "u") toggleShop();
+  if (k === "p") togglePause();
+});
+addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+let running = false, paused = false;
+let score = 0, credits = 0, level = 1;
+let enemies = [], bullets = [], particles = [], wakes = [], planes = [], subs = [];
+let waves = 0, weather = "Clear", weatherTimer = 0;
+let night = 0, gameTime = 0, messageTimer = 0, lastTime = 0, spawnTimer = 0, shake = 0;
+let lightningAlpha = 0;
+
+const ships = [
+  { name: "Destroyer",   speed: 3.4, hp: 100, damage: 15, color: "#b2c3c5", armor: 0,  spread: 3 },
+  { name: "Battleship",  speed: 2.2, hp: 180, damage: 30, color: "#8596a1", armor: 15, spread: 5 },
+  { name: "Cruiser",     speed: 3.0, hp: 130, damage: 22, color: "#b6a78e", armor: 8,  spread: 3 },
+  { name: "Carrier",     speed: 2.5, hp: 150, damage: 12, color: "#819a8b", armor: 10, spread: 4 },
+  { name: "Dreadnought", speed: 1.9, hp: 250, damage: 45, color: "#a2a9ad", armor: 25, spread: 5 }
+];
+
+let shipIndex = 0;
+let upgrades = { damage: 0, health: 0, speed: 0, armor: 0 };
+let player;
+
+function applyShipStats(preserveHpRatio = false){
+  const s = ships[shipIndex];
+  const ratio = preserveHpRatio && player ? player.hp / player.maxHp : 1;
+  const maxHp = s.hp + upgrades.health * 30;
+  player = {
+    x: player ? player.x : W / 2,
+    y: player ? player.y : H / 2,
+    hp: preserveHpRatio ? Math.max(1, maxHp * ratio) : maxHp,
+    maxHp,
+    speed: s.speed + upgrades.speed * 0.25,
+    damage: s.damage + upgrades.damage * 7,
+    armor: s.armor + upgrades.armor * 8,
+    spread: s.spread,
+    angle: player ? player.angle : 0,
+    aimAngle: 0,
+    cooldown: 0,
+    special: 100,
+    wakeTimer: 0
+  };
+  document.getElementById("shipName").textContent = s.name;
+}
+
+function startGame(){
+  document.getElementById("menu").style.display = "none";
+  score = 0; credits = 0; level = 1; waves = 0; shake = 0;
+  enemies = []; bullets = []; particles = []; wakes = []; planes = []; subs = [];
+  upgrades = { damage: 0, health: 0, speed: 0, armor: 0 };
+  shipIndex = 0;
+  player = null;
+  applyShipStats(false);
+  player.x = W / 2; player.y = H / 2;
+  running = true; paused = false;
+  lastTime = performance.now();
+  showMessage("CAMPAIGN STARTED");
+  requestAnimationFrame(loop);
+}
+
+function togglePause(){
+  if (!running) return;
+  paused = !paused;
+  if (!paused) lastTime = performance.now();
+  showMessage(paused ? "PAUSED" : "RESUMED");
+}
+
+function toggleShop(){
+  const s = document.getElementById("shop");
+  s.style.display = s.style.display === "block" ? "none" : "block";
+}
+
+function changeShip(){
+  if (!running) return;
+  shipIndex = (shipIndex + 1) % ships.length;
+  applyShipStats(true);
+  showMessage("COMMAND SHIP: " + ships[shipIndex].name);
+}
+
+function upgrade(type){
+  const costs = { damage: 100, health: 100, speed: 100, armor: 150, repair: 75 };
+  const cost = costs[type];
+  if (credits < cost) { showMessage("NOT ENOUGH CREDITS"); return; }
+  if (type === "repair" && player.hp >= player.maxHp) { showMessage("HULL ALREADY FULL"); return; }
+
+  credits -= cost;
+  if (type === "damage") upgrades.damage++;
+  if (type === "health") upgrades.health++;
+  if (type === "speed")  upgrades.speed++;
+  if (type === "armor")  upgrades.armor++;
+  if (type === "repair") {
+    player.hp = Math.min(player.maxHp, player.hp + 60);
+    showMessage("HULL REPAIRED");
+    updateHUD();
+    return;
+  }
+  applyShipStats(true);
+  showMessage("UPGRADE COMPLETE");
+  updateHUD();
+}
+
+function showMessage(t){
+  const el = document.getElementById("message");
+  el.textContent = t;
+  messageTimer = 110;
+}
+
+function updateHUD(){
+  const hp = Math.max(0, Math.round(player.hp));
+  document.getElementById("health").textContent = hp;
+  document.getElementById("maxHealth").textContent = Math.round(player.maxHp);
+  document.getElementById("hpBar").style.width = `${(hp / player.maxHp) * 100}%`;
+  document.getElementById("armor").textContent = player.armor;
+  document.getElementById("level").textContent = level;
+  document.getElementById("score").textContent = score;
+  document.getElementById("credits").textContent = credits;
+  document.getElementById("fleet").textContent = enemies.length;
+  document.getElementById("airCount").textContent = planes.length;
+  document.getElementById("subCount").textContent = subs.length;
+  document.getElementById("weather").textContent = weather;
+  document.getElementById("time").textContent = night > 0.5 ? "Night" : "Day";
+
+  const costs = { damage: 100, health: 100, speed: 100, armor: 150, repair: 75 };
+  for (const [k, cost] of Object.entries(costs)){
+    const btn = document.getElementById("up-" + k);
+    if (!btn) continue;
+    const lv = upgrades[k] ? ` (Lv.${upgrades[k]})` : "";
+    const label = k === "repair" ? "Repair +60" : k[0].toUpperCase() + k.slice(1) + lv;
+    btn.textContent = `${label} (${cost})`;
+    btn.disabled = credits < cost || (k === "repair" && player.hp >= player.maxHp);
+  }
+}
+
+function spawnEnemy(boss = false){
+  const side = Math.floor(Math.random() * 4);
+  const x = side === 0 ? -20 : side === 1 ? W + 20 : Math.random() * W;
+  const y = side === 2 ? -20 : side === 3 ? H + 20 : Math.random() * H;
+  const types = ["Frigate", "Destroyer", "Cruiser"];
+  const type = boss ? "Admiral Dreadnought" : types[Math.floor(Math.random() * types.length)];
+  const hp = boss ? 500 + level * 120 : 35 + level * 12;
+
+  enemies.push({
+    x, y, hp, maxHp: hp,
+    speed: (boss ? 0.85 : 1 + Math.random() * 0.6) + level * 0.04,
+    damage: boss ? 20 : 8,
+    size: boss ? 42 : 20,
+    boss, type, angle: 0, cooldown: 55,
+    color: boss ? "#9e4141" : "#a4a9ad"
+  });
+
+  if (boss) showMessage("⚠ BOSS FLEET APPROACHING!");
+}
+
+function shoot(){
+  if (player.cooldown > 0) return;
+  player.cooldown = 19;
+  const base = player.aimAngle;
+  const count = player.spread;
+  const step = 0.13;
+  for (let i = 0; i < count; i++){
+    const offset = (i - (count - 1) / 2) * step;
+    const a = base + offset;
+    bullets.push({
+      x: player.x + Math.cos(a) * 24,
+      y: player.y + Math.sin(a) * 24,
+      vx: Math.cos(a) * 8.5,
+      vy: Math.sin(a) * 8.5,
+      damage: player.damage,
+      enemy: false
+    });
+  }
+  shake = Math.max(shake, 2.5);
+}
+
+function specialAttack(){
+  if (player.special < 100) return;
+  player.special = 0;
+  shake = 12;
+  for (const e of enemies){
+    e.hp -= player.damage * 4;
+    explosion(e.x, e.y, 20, "#ff9d3b");
+  }
+  for (const p of planes){
+    p.hp -= player.damage * 4;
+    explosion(p.x, p.y, 12, "#ffd166");
+  }
+  for (const s of subs){
+    s.hp -= player.damage * 4;
+    explosion(s.x, s.y, 14, "#66e0ff");
+  }
+  showMessage("⚡ NAVAL BARRAGE!");
+}
+
+function explosion(x, y, n, colorBase = null){
+  for (let i = 0; i < n; i++){
+    const a = Math.random() * Math.PI * 2;
+    const s = Math.random() * 4.2 + 1;
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s,
+      life: 24 + Math.random() * 20,
+      maxLife: 44,
+      size: Math.random() * 4 + 2,
+      colorBase
+    });
+  }
+}
+
+function fireEnemy(e){
+  const a = Math.atan2(player.y - e.y, player.x - e.x);
+  bullets.push({
+    x: e.x, y: e.y,
+    vx: Math.cos(a) * 4.2,
+    vy: Math.sin(a) * 4.2,
+    damage: e.damage,
+    enemy: true
+  });
+}
+
+function update(dt){
+  const f = dt / 16.67;
+  gameTime += f;
+  night = (Math.sin(gameTime * 0.0008) + 1) / 2;
+  shake = Math.max(0, shake - 0.35 * f);
+  lightningAlpha = Math.max(0, lightningAlpha - 0.04 * f);
+
+  weatherTimer -= f;
+  if (weatherTimer <= 0){
+    weatherTimer = 900 + Math.random() * 600;
+    weather = ["Clear", "Rain", "Storm", "Fog", "Wind"][Math.floor(Math.random() * 5)];
+    showMessage(weather.toUpperCase() + " WEATHER");
+  }
+  if (weather === "Storm" && Math.random() < 0.004 * f) lightningAlpha = 0.65;
+
+  const dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
+  const dy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
+  const mag = Math.hypot(dx, dy);
+
+  let speed = player.speed;
+  if (weather === "Wind") speed *= 1.12;
+  if (keys.shift) speed *= 1.75;
+
+  if (mag > 0){
+    player.angle = Math.atan2(dy, dx);
+    player.x += (dx / mag) * speed * f;
+    player.y += (dy / mag) * speed * f;
+    player.wakeTimer -= f;
+    if (player.wakeTimer <= 0){
+      player.wakeTimer = 4;
+      wakes.push({ x: player.x, y: player.y, life: 36, maxLife: 36 });
+    }
+  }
+  player.x = Math.max(30, Math.min(W - 30, player.x));
+  player.y = Math.max(30, Math.min(H - 30, player.y));
+
+  player.aimAngle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+
+  if (mouse.down || keys[" "] || keys.f) shoot();
+  if (keys.e) specialAttack();
+
+  if (player.cooldown > 0) player.cooldown -= f;
+  if (player.special < 100) player.special = Math.min(100, player.special + 0.14 * f);
+
+  spawnTimer -= f;
+  if (spawnTimer <= 0){
+    spawnTimer = Math.max(40, 145 - level * 7);
+    spawnEnemy();
+    if (Math.random() < 0.32){
+      planes.push({ x: Math.random() * W, y: -20, hp: 25 + level * 4, speed: 3.4, cooldown: 90 });
+    }
+    if (Math.random() < 0.2){
+      subs.push({ x: Math.random() * W, y: H + 20, hp: 45 + level * 6, angle: Math.random() * Math.PI * 2, cooldown: 110 });
+    }
+  }
+
+  waves += f;
+  if (waves > 1200 + level * 200){
+    waves = 0;
+    level++;
+    showMessage("LEVEL " + level + " UNLOCKED");
+    if (level % 3 === 0) spawnEnemy(true);
+  }
+
+  for (const e of enemies){
+    const a = Math.atan2(player.y - e.y, player.x - e.x);
+    e.angle = a;
+    e.x += Math.cos(a) * e.speed * f;
+    e.y += Math.sin(a) * e.speed * f;
+    e.cooldown -= f;
+    if (e.cooldown <= 0){
+      fireEnemy(e);
+      e.cooldown = e.boss ? 35 : 95;
+    }
+    if (Math.hypot(player.x - e.x, player.y - e.y) < e.size + 16){
+      player.hp -= 0.12 * f;
+    }
+  }
+
+  for (const b of bullets){
+    b.x += b.vx * f;
+    b.y += b.vy * f;
+    if (b.enemy){
+      if (Math.hypot(b.x - player.x, b.y - player.y) < 18){
+        player.hp -= Math.max(1, b.damage - player.armor * 0.25);
+        b.dead = true;
+        explosion(b.x, b.y, 5);
+        shake = Math.max(shake, 4);
+      }
+    } else {
+      let hit = false;
+      for (const e of enemies){
+        if (Math.hypot(b.x - e.x, b.y - e.y) < e.size){
+          e.hp -= b.damage;
+          hit = true;
+          explosion(b.x, b.y, 4);
+          break;
+        }
+      }
+      if (!hit){
+        for (const p of planes){
+          if (Math.hypot(b.x - p.x, b.y - p.y) < 18){
+            p.hp -= b.damage;
+            hit = true;
+            explosion(b.x, b.y, 4, "#ffd166");
+            break;
+          }
+        }
+      }
+      if (!hit){
+        for (const s of subs){
+          if (Math.hypot(b.x - s.x, b.y - s.y) < 18){
+            s.hp -= b.damage;
+            hit = true;
+            explosion(b.x, b.y, 4, "#66e0ff");
+            break;
+          }
+        }
+      }
+      if (hit) b.dead = true;
+    }
+  }
+  bullets = bullets.filter(b => !b.dead && b.x > -30 && b.y > -30 && b.x < W + 30 && b.y < H + 30);
+
+  for (let i = planes.length - 1; i >= 0; i--){
+    const p = planes[i];
+    const a = Math.atan2(player.y - p.y, player.x - p.x);
+    p.x += Math.cos(a) * p.speed * f;
+    p.y += Math.sin(a) * p.speed * f;
+    p.cooldown -= f;
+    if (p.cooldown <= 0){
+      p.cooldown = 120;
+      bullets.push({ x: p.x, y: p.y, vx: Math.cos(a) * 5, vy: Math.sin(a) * 5, damage: 7, enemy: true });
+    }
+    if (Math.hypot(player.x - p.x, player.y - p.y) < 18) player.hp -= 0.18 * f;
+    if (p.hp <= 0){
+      explosion(p.x, p.y, 16, "#ffd166");
+      score += 65; credits += 25;
+      planes.splice(i, 1);
+    }
+  }
+
+  for (let i = subs.length - 1; i >= 0; i--){
+    const s = subs[i];
+    s.angle += 0.015 * f;
+    s.x += Math.cos(s.angle) * 0.75 * f;
+    s.y += Math.sin(s.angle) * 0.75 * f;
+    s.cooldown -= f;
+    if (s.cooldown <= 0){
+      s.cooldown = 155;
+      const a = Math.atan2(player.y - s.y, player.x - s.x);
+      bullets.push({ x: s.x, y: s.y, vx: Math.cos(a) * 3.4, vy: Math.sin(a) * 3.4, damage: 13, enemy: true });
+    }
+    if (s.hp <= 0){
+      explosion(s.x, s.y, 20, "#66e0ff");
+      score += 90; credits += 35;
+      subs.splice(i, 1);
+    }
+  }
+
+  for (const w of wakes) w.life -= f;
+  wakes = wakes.filter(w => w.life > 0);
+
+  for (const p of particles){
+    p.x += p.vx * f;
+    p.y += p.vy * f;
+    p.life -= f;
+  }
+  particles = particles.filter(p => p.life > 0);
+
+  for (let i = enemies.length - 1; i >= 0; i--){
+    const e = enemies[i];
+    if (e.hp <= 0){
+      explosion(e.x, e.y, e.boss ? 60 : 18);
+      score += e.boss ? 1000 : 100;
+      credits += e.boss ? 500 : 35;
+      shake = Math.max(shake, e.boss ? 14 : 5);
+      if (e.boss) showMessage("BOSS DESTROYED!");
+      enemies.splice(i, 1);
+    }
+  }
+
+  if (player.hp <= 0){
+    player.hp = 0;
+    running = false;
+    document.getElementById("menu").style.display = "flex";
+    document.querySelector("#menu h1").textContent = "SHIP DESTROYED";
+    document.querySelector("#menu h2").textContent = "FINAL SCORE: " + score;
+  }
+
+  if (messageTimer > 0){
+    messageTimer -= f;
+    if (messageTimer <= 0) document.getElementById("message").textContent = "";
+  }
+  updateHUD();
+}
+
+function drawShip(x, y, hullAngle, turretAngle, color, size = 1){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(hullAngle);
+  ctx.fillStyle = "#263b48";
+  ctx.beginPath();
+  ctx.moveTo(27 * size, 0); ctx.lineTo(-20 * size, -10 * size);
+  ctx.lineTo(-25 * size, 0); ctx.lineTo(-20 * size, 10 * size);
+  ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(25 * size, 0); ctx.lineTo(-17 * size, -8 * size);
+  ctx.lineTo(-22 * size, 0); ctx.lineTo(-17 * size, 8 * size);
+  ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = "#d5e0df";
+  ctx.fillRect(-5 * size, -5 * size, 12 * size, 10 * size);
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turretAngle);
+  ctx.fillStyle = "#273c4c";
+  ctx.fillRect(0, -2.5 * size, 19 * size, 5 * size);
+  ctx.restore();
+}
+
+function drawRadar(){
+  const rw = 120, rh = 84, rx = W - rw - 12, ry = H - rh - 12;
+  ctx.save();
+  ctx.fillStyle = "rgba(5, 19, 31, 0.82)";
+  ctx.strokeStyle = "#42627a";
+  ctx.lineWidth = 1;
+  ctx.fillRect(rx, ry, rw, rh);
+  ctx.strokeRect(rx, ry, rw, rh);
+
+  const sx = rw / W, sy = rh / H;
+  ctx.fillStyle = "#48e38b";
+  ctx.fillRect(rx + player.x * sx - 2, ry + player.y * sy - 2, 4, 4);
+
+  for (const e of enemies){
+    ctx.fillStyle = e.boss ? "#ff3b3b" : "#f0a64b";
+    ctx.fillRect(rx + e.x * sx - 1.5, ry + e.y * sy - 1.5, 3, 3);
+  }
+  ctx.restore();
+}
+
+function draw(){
+  ctx.save();
+  if (shake > 0.2){
+    ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  }
+
+  const ocean = ctx.createLinearGradient(0, 0, W, H);
+  ocean.addColorStop(0, "#07516a");
+  ocean.addColorStop(0.5, "#063a55");
+  ocean.addColorStop(1, "#031e36");
+  ctx.fillStyle = ocean;
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 90; i++){
+    const x = (i * 137 + gameTime * 0.3) % W;
+    const y = (i * 79 + Math.sin(gameTime * 0.01 + i) * 12) % H;
+    ctx.strokeStyle = "rgba(150,220,240,.12)";
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 25, y - 3); ctx.stroke();
+  }
+
+  for (const w of wakes){
+    const a = (w.life / w.maxLife) * 0.25;
+    const r = (1 - w.life / w.maxLife) * 18 + 6;
+    ctx.strokeStyle = `rgba(210,245,255,${a})`;
+    ctx.beginPath(); ctx.arc(w.x, w.y, r, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  ctx.fillStyle = `rgba(0,8,30,${night * 0.48})`;
+  ctx.fillRect(0, 0, W, H);
+
+  if (weather === "Rain" || weather === "Storm"){
+    ctx.strokeStyle = "rgba(180,220,255,.35)";
+    for (let i = 0; i < 110; i++){
+      const x = (i * 137 + gameTime * 7) % W;
+      const y = (i * 83 + gameTime * 12) % H;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 8, y + 17); ctx.stroke();
+    }
+  }
+  if (weather === "Fog"){
+    ctx.fillStyle = "rgba(170,190,200,.2)";
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (lightningAlpha > 0){
+    ctx.fillStyle = `rgba(220,240,255,${lightningAlpha})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  drawShip(player.x, player.y, player.angle, player.aimAngle, ships[shipIndex].color, 1.2);
+
+  for (const e of enemies){
+    drawShip(e.x, e.y, e.angle, e.angle, e.color, e.boss ? 1.9 : 1);
+    ctx.fillStyle = "#151515";
+    ctx.fillRect(e.x - e.size, e.y - e.size - 12, e.size * 2, 5);
+    ctx.fillStyle = e.boss ? "#ff4242" : "#f0a64b";
+    ctx.fillRect(e.x - e.size, e.y - e.size - 12, e.size * 2 * Math.max(0, e.hp / e.maxHp), 5);
+    if (e.boss){
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 13px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("BOSS", e.x, e.y - e.size - 18);
+      ctx.textAlign = "left";
+    }
+  }
+
+  for (const p of planes){
+    ctx.save(); ctx.translate(p.x, p.y);
+    ctx.rotate(Math.atan2(player.y - p.y, player.x - p.x));
+    ctx.fillStyle = "#e3e8eb";
+    ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(-12, -6); ctx.lineTo(-6, 0); ctx.lineTo(-12, 6); ctx.fill();
+    ctx.restore();
+  }
+
+  for (const s of subs){
+    ctx.fillStyle = "#24313c";
+    ctx.beginPath(); ctx.ellipse(s.x, s.y, 15, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#8ac9d9";
+    ctx.fillRect(s.x - 4, s.y - 8, 8, 3);
+  }
+
+  for (const b of bullets){
+    ctx.fillStyle = b.enemy ? "#ff7544" : "#ffe9a1";
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.enemy ? 4 : 3, 0, Math.PI * 2); ctx.fill();
+  }
+
+  for (const p of particles){
+    const alpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.colorBase || `rgba(255,${110 + ((p.life * 7) % 100)},30,${alpha})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.fillStyle = "#111";
+  ctx.fillRect(W / 2 - 100, H - 25, 200, 9);
+  ctx.fillStyle = "#35d9f5";
+  ctx.fillRect(W / 2 - 100, H - 25, 200 * (player.special / 100), 9);
+  ctx.fillStyle = "#fff";
+  ctx.font = "11px Arial";
+  ctx.textAlign = "center";
+  ctx.fillText(player.special >= 100 ? "SPECIAL READY [E]" : "SPECIAL NAVAL BARRAGE", W / 2, H - 31);
+  ctx.textAlign = "left";
+
+  drawRadar();
+  ctx.restore();
+}
+
+function loop(t){
+  if (!running) return;
+  requestAnimationFrame(loop);
+  if (paused) return;
+  const dt = Math.min(t - (lastTime || t), 40);
+  lastTime = t;
+  update(dt);
+  draw();
+}
+</script>
+</body>
+</html>
